@@ -15,6 +15,7 @@ API_ROOT = "https://api.telegram.org"
 
 # ============== low-level HTTP helpers ==============
 
+
 def _http_get_json(url: str) -> Dict[str, Any]:
     req = urllib.request.Request(url, method="GET")
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -45,8 +46,7 @@ def _http_post_form(url: str, fields: Dict[str, str]) -> Dict[str, Any]:
         return {"ok": False, "http": code, "error": data.decode("utf-8", "replace")}
 
 
-def _encode_multipart(fields: Dict[str, str],
-                      files: Tuple[str, str, bytes]) -> Tuple[str, bytes]:
+def _encode_multipart(fields: Dict[str, str], files: Tuple[str, str, bytes]) -> Tuple[str, bytes]:
     """
     fields: обычные поля формы
     files:  кортеж (form_name, filename, content_bytes) — ровно один файл
@@ -80,7 +80,9 @@ def _encode_multipart(fields: Dict[str, str],
     return content_type, body
 
 
-def _http_post_multipart(url: str, fields: Dict[str, str], file_tuple: Tuple[str, str, bytes]) -> Dict[str, Any]:
+def _http_post_multipart(
+    url: str, fields: Dict[str, str], file_tuple: Tuple[str, str, bytes]
+) -> Dict[str, Any]:
     content_type, body = _encode_multipart(fields, file_tuple)
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Content-Type", content_type)
@@ -97,6 +99,7 @@ def _http_post_multipart(url: str, fields: Dict[str, str], file_tuple: Tuple[str
 
 
 # ============== token / env helpers ==============
+
 
 def _normalize_token(raw: Optional[str]) -> Optional[str]:
     if not raw:
@@ -127,6 +130,7 @@ def _token_from_env(explicit_token: Optional[str] = None) -> Optional[str]:
 
 
 # ============== client ==============
+
 
 class TelegramClient:
     def __init__(self, token: str):
@@ -183,6 +187,7 @@ class TelegramClient:
 
 
 # public helpers
+
 
 def client_from_env(explicit_token: Optional[str] = None) -> Optional[TelegramClient]:
     token = _token_from_env(explicit_token)

@@ -33,9 +33,6 @@ def build_root_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tb", description="Trading Bot CLI")
     sub = p.add_subparsers(dest="command", required=True)
 
-    paper = sub.add_parser("paper-trade", help="Intrabar paper trading (legacy EMA+ADX runner).")
-    paper.add_argument("args", nargs=argparse.REMAINDER, help="Args forwarded to paper_trade_cmd.")
-
     sub.add_parser("strategies", help="List registered strategies and default parameters.")
 
     bt = sub.add_parser("backtest", help="Backtest a strategy on an OHLCV CSV (new engine).")
@@ -253,13 +250,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_root_parser()
     ns = parser.parse_args(argv)
 
-    if ns.command == "paper-trade":
-        from src.presentation.cli.paper_trade_cmd import main as paper_trade_main
-
-        fwd = ns.args or []
-        if len(fwd) and fwd[0] == "--":
-            fwd = fwd[1:]
-        return paper_trade_main(fwd)
     if ns.command == "strategies":
         return _cmd_strategies()
     if ns.command == "backtest":

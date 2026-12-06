@@ -5,6 +5,7 @@
 Можно ограничить тест окружением:
   IMPORT_CHECK_SKIP="(live_trade|websocket)" PYTHONPATH=. pytest -q
 """
+
 from __future__ import annotations
 
 import importlib
