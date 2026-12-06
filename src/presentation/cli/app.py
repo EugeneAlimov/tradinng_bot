@@ -58,6 +58,16 @@ def build_root_parser() -> argparse.ArgumentParser:
     cmp_.add_argument("--fee-bps", type=float, default=25.0)
     cmp_.add_argument("--slippage-bps", type=float, default=5.0)
 
+    wf = sub.add_parser("walkforward", help="Walk-forward: optimise on train, evaluate out-of-sample.")
+    wf.add_argument("--csv", required=True)
+    wf.add_argument("--strategy", required=True)
+    wf.add_argument("--train-days", type=int, default=730)
+    wf.add_argument("--test-days", type=int, default=182)
+    wf.add_argument("--objective", default="total_return", help="Metric maximised on train")
+    wf.add_argument("--min-trades", type=int, default=4, help="Min closed trades on train to accept params")
+    wf.add_argument("--fee-bps", type=float, default=25.0)
+    wf.add_argument("--slippage-bps", type=float, default=5.0)
+
     fx = sub.add_parser("fetch", help="Download closed candles via ccxt into data/ohlcv/ (incremental).")
     fx.add_argument("--exchange", default="bitvavo")
     fx.add_argument("--symbol", action="append", required=True, help="e.g. DOGE/EUR (repeatable)")
@@ -139,6 +149,43 @@ def _cmd_compare(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_walkforward(ns: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from src.backtest.engine import EngineConfig
+    from src.backtest.io import load_ohlcv_csv
+    from src.backtest.walk_forward import WFConfig, walk_forward
+
+    df = load_ohlcv_csv(ns.csv)
+    cfg = WFConfig(
+        train=pd.Timedelta(days=ns.train_days),
+        test=pd.Timedelta(days=ns.test_days),
+        objective=ns.objective,
+        min_trades=ns.min_trades,
+        engine=EngineConfig(fee_bps=ns.fee_bps, slippage_bps=ns.slippage_bps),
+    )
+    r = walk_forward(df, ns.strategy, cfg)
+    print(f"{ns.strategy} walk-forward on {ns.csv}: train {ns.train_days}d → test {ns.test_days}d")
+    print(f"{'test period':25s} {'bot':>8s} {'hold':>8s} {'trades':>6s}  params")
+    for _, f in r.folds.iterrows():
+        period = f"{f.test_start.date()} → {f.test_end.date()}"
+        params = "CASH (no params passed train filter)" if f.params is None else f.params
+        print(
+            f"{period:25s} {_fmt_pct(f.test_return):>8s} {_fmt_pct(f.test_hold):>8s} "
+            f"{f.test_trades:>6d}  {params}"
+        )
+    m = r.metrics
+    print(
+        f"\nOUT-OF-SAMPLE {m['oos_start'].date()} → {m['oos_end'].date()}: bot {_fmt_pct(m['oos_return'])}, "
+        f"hold {_fmt_pct(m['oos_hold_return'])}, cash +0.00%, max DD {_fmt_pct(m['oos_max_drawdown'])}"
+    )
+    print(
+        f"folds positive {m['folds_positive']}/{m['folds']}, beating hold {m['folds_beating_hold']}/{m['folds']}, "
+        f"in cash {m['folds_in_cash']}, OOS trades {m['oos_trades']}"
+    )
+    return 0
+
+
 def _cmd_fetch(ns: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -181,6 +228,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_backtest(ns)
     if ns.command == "compare":
         return _cmd_compare(ns)
+    if ns.command == "walkforward":
+        return _cmd_walkforward(ns)
     if ns.command == "fetch":
         return _cmd_fetch(ns)
 

@@ -48,3 +48,27 @@ def test_cli_compare_on_cached_csv(tmp_path, capsys):
     assert app.main(["compare", "--csv", str(path)]) == 0
     out = capsys.readouterr().out
     assert "buy & hold" in out and "ema_adx_atr" in out
+
+
+def test_cli_walkforward_runs(tmp_path, capsys):
+    import numpy as np
+    import pandas as pd
+
+    n = 700
+    rng = np.random.default_rng(11)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, n)))
+    o = np.r_[c[0], c[:-1]]
+    pd.DataFrame(
+        {
+            "time": pd.date_range("2023-01-01", periods=n, freq="D", tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "open": o,
+            "high": np.maximum(o, c) * 1.01,
+            "low": np.minimum(o, c) * 0.99,
+            "close": c,
+        }
+    ).to_csv(tmp_path / "d.csv", index=False)
+    rc = app.main(
+        ["walkforward", "--csv", str(tmp_path / "d.csv"), "--strategy", "ema_cross", "--train-days", "365"]
+    )
+    assert rc == 0
+    assert "OUT-OF-SAMPLE" in capsys.readouterr().out

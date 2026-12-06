@@ -69,15 +69,33 @@ def signals(name: str, df: pd.DataFrame, params: Optional[Mapping[str, Any]] = N
     return out.fillna(0).astype(int)
 
 
+def engine_config_for(
+    name: str, params: Optional[Mapping[str, Any]] = None, cfg: EngineConfig = EngineConfig()
+) -> EngineConfig:
+    """Подставляет в конфиг движка стоп-параметры стратегии (если она их использует)."""
+    spec = get(name)
+    p = spec.params(params)
+    if spec.stop_params:
+        ln, mult = spec.stop_params
+        cfg = replace(cfg, stop_atr_len=int(p[ln]), stop_atr_mult=float(p[mult]))
+    return cfg
+
+
+def grid_combos(name: str, grid: Optional[Mapping[str, List[Any]]] = None) -> List[Dict[str, Any]]:
+    """Все комбинации сетки (по умолчанию — spec.grid) поверх параметров по умолчанию."""
+    from itertools import product
+
+    spec = get(name)
+    g = dict(spec.grid if grid is None else grid)
+    keys = list(g)
+    return [spec.params(dict(zip(keys, vals))) for vals in product(*(g[k] for k in keys))] or [spec.params()]
+
+
 def backtest(
     name: str,
     df: pd.DataFrame,
     params: Optional[Mapping[str, Any]] = None,
     cfg: EngineConfig = EngineConfig(),
 ) -> BacktestResult:
-    spec = get(name)
-    p = spec.params(params)
-    if spec.stop_params:
-        ln, mult = spec.stop_params
-        cfg = replace(cfg, stop_atr_len=int(p[ln]), stop_atr_mult=float(p[mult]))
-    return run_backtest(df, signals(name, df, p), cfg)
+    p = get(name).params(params)
+    return run_backtest(df, signals(name, df, p), engine_config_for(name, p, cfg))
