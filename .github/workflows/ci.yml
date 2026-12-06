@@ -40,7 +40,8 @@ jobs:
         run: >-
           black --check src/indicators src/strategy src/backtest/engine.py
           src/backtest/performance.py src/backtest/io.py src/presentation/cli/app.py
-          src/data/ccxt_ohlcv.py tests/test_ccxt_ohlcv.py tests/test_cli_parse.py
+          src/data/ccxt_ohlcv.py src/backtest/walk_forward.py tests/test_walk_forward.py
+          tests/test_ccxt_ohlcv.py tests/test_cli_parse.py
           tests/test_indicators_core.py tests/test_backtest_engine.py tests/test_strategy_registry.py
 
       - name: Format check (black) — legacy, non-blocking
