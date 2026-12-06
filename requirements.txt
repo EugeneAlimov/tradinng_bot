@@ -11,6 +11,7 @@ duckdb>=1.1,<2
 pyarrow>=17,<22
 
 # HTTP / биржа
+ccxt>=4.4,<5                # единый API бирж (Bitvavo, Kraken, ...)
 requests>=2.32,<3
 urllib3>=2.2,<3
 
