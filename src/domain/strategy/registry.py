@@ -44,3 +44,4 @@ from . import keltner_channel  # noqa: E402,F401
 from . import adx_trend  # noqa: E402,F401
 from . import sma_atr  # noqa: E402,F401
 from . import ema_adx  # ✅ новый модуль
+from . import ema_adx_atr  # noqa: E402,F401

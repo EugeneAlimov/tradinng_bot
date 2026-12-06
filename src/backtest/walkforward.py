@@ -86,7 +86,7 @@ def _slice_metrics(
     Считает метрики на заданном OOS-срезе.
     """
     df = ensure_datetime_index(df)
-    close = pd.to_numeric(df["close"], errors="coerce").fillna(method="ffill")
+    close = pd.to_numeric(df["close"], errors="coerce").ffill()
 
     # Позиции считаем на всем ряду (как warmup), но метрики — только на OOS
     pos_full = _ema_positions(close, cfg.fast, cfg.slow)

@@ -136,7 +136,7 @@ def build_trades(df: pd.DataFrame, params: Dict[str, Any]) -> Tuple[List[Dict[st
     )
 
     # Конвертируем цены
-    close = pd.to_numeric(df["close"], errors="coerce").fillna(method='ffill').to_numpy(float)
+    close = pd.to_numeric(df["close"], errors="coerce").ffill().to_numpy(float)
 
     trades: List[Dict[str, Any]] = []
     pnls: List[float] = []

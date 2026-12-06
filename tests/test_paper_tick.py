@@ -1,5 +1,5 @@
-from src.presentation.cli.app import main
+from src.presentation.cli import app
 
 
 def test_cli_importable():
-    assert callable(main())
+    assert callable(app.main)

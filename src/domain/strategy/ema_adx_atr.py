@@ -156,3 +156,45 @@ def generate_signals_ema_adx_atr(
         out = out.drop(columns=["htf_side"])
 
     return out
+
+
+# ---------------------------------------------------------------------
+# Регистрация в доменном реестре (list-API: close/high/low -> [+1/-1/0]).
+# Логика сигналов — единая с src.strategies.ema_adx_atr, чтобы бэктест
+# и домен не расходились.
+# ---------------------------------------------------------------------
+from typing import Any, List  # noqa: E402
+
+from src.strategies.ema_adx_atr import generate_signals as _list_signals  # noqa: E402
+from .registry import StrategyDef, register  # noqa: E402
+
+_DEFAULTS = {
+    "fast": 12, "slow": 26, "adx_len": 14, "on": 22.0, "off": 18.0,
+    "require_di": True, "atr_len": 14, "atr_mult": 3.0,
+}
+
+
+def _generate(close: Any, high: Any = None, low: Any = None, **params: Any) -> List[int]:
+    p = {**_DEFAULTS, **params}
+    high = close if high is None else high
+    low = close if low is None else low
+    return _list_signals(close=close, high=high, low=low, **{k: p[k] for k in _DEFAULTS})
+
+
+def _status(close: Any, high: Any = None, low: Any = None, **params: Any) -> tuple[str, int]:
+    sig = _generate(close, high, low, **params)
+    state = 0
+    for s in sig:
+        if s != 0:
+            state = 1 if s > 0 else -1
+    last = next((s for s in reversed(sig) if s != 0), 0)
+    txt = f"ema_adx_atr: last_signal={last:+d} state={state:+d} bars={len(sig)}"
+    return txt, state
+
+
+register(StrategyDef(
+    name="ema_adx_atr",
+    generate_signals=_generate,
+    status=_status,
+    defaults=dict(_DEFAULTS),
+))
