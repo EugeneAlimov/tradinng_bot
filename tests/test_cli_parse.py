@@ -2,6 +2,7 @@
 Smoke-тест CLI: парсер строится и разбирает текущие команды.
 Не делает сетевых вызовов и не запускает торговлю.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -20,3 +21,30 @@ def test_cli_requires_command():
     with pytest.raises(SystemExit) as e:
         app.build_root_parser().parse_args([])
     assert e.value.code == 2
+
+
+def test_cli_compare_on_cached_csv(tmp_path, capsys):
+    import numpy as np
+    import pandas as pd
+
+    n = 600
+    rng = np.random.default_rng(3)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.005, n)))
+    o = np.r_[c[0], c[:-1]]
+    df = pd.DataFrame(
+        {
+            "time": pd.date_range("2025-01-01", periods=n, freq="5min", tz="UTC").strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "open": o,
+            "high": np.maximum(o, c) * 1.001,
+            "low": np.minimum(o, c) * 0.999,
+            "close": c,
+            "volume": 1.0,
+        }
+    )
+    path = tmp_path / "X-EUR_5m.csv"
+    df.to_csv(path, index=False)
+    assert app.main(["compare", "--csv", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "buy & hold" in out and "ema_adx_atr" in out
