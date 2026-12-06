@@ -68,6 +68,14 @@ def build_root_parser() -> argparse.ArgumentParser:
     wf.add_argument("--fee-bps", type=float, default=25.0)
     wf.add_argument("--slippage-bps", type=float, default=5.0)
 
+    pp = sub.add_parser("paper", help="Daily paper trading run (replays from config start with the engine).")
+    pp.add_argument("--config", default="config/paper.toml")
+    pp.add_argument("--state-dir", default="paper_state", help="Where runs.csv / trades.csv / latest.md go")
+    pp.add_argument("--telegram", action="store_true", help="Send report if TELEGRAM_TOKEN/CHAT_ID are set")
+    pp.add_argument(
+        "--summary-file", default=None, help="Append markdown report here (e.g. $GITHUB_STEP_SUMMARY)"
+    )
+
     fx = sub.add_parser("fetch", help="Download closed candles via ccxt into data/ohlcv/ (incremental).")
     fx.add_argument("--exchange", default="bitvavo")
     fx.add_argument("--symbol", action="append", required=True, help="e.g. DOGE/EUR (repeatable)")
@@ -186,6 +194,36 @@ def _cmd_walkforward(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_paper(ns: argparse.Namespace) -> int:
+    from src.data.ccxt_ohlcv import make_exchange
+    from src.live.paper import PaperConfig, render_text, run_paper, write_state
+
+    cfg = PaperConfig.load(ns.config)
+    rep = run_paper(cfg, make_exchange(cfg.exchange))
+    text = render_text(rep)
+    print(text)
+    write_state(rep, ns.state_dir)
+    if ns.summary_file:
+        with open(ns.summary_file, "a", encoding="utf-8") as f:
+            f.write("```\n" + text + "\n```\n")
+    if ns.telegram:
+        _send_telegram(text)
+    return 0
+
+
+def _send_telegram(text: str) -> None:
+    from src.presentation.utils.telegram_notify import client_from_env, get_chat_id_from_env
+
+    client, chat = client_from_env(), get_chat_id_from_env()
+    if not client or not chat:
+        print("[telegram] TELEGRAM_TOKEN / TELEGRAM_CHAT_ID not set — skipped")
+        return
+    res = client.send_message(chat, text)
+    if not res.get("ok"):
+        # отчёт уже сохранён; падение Telegram не должно ронять запуск, но должно быть видно
+        print(f"[telegram] send failed: {res}")
+
+
 def _cmd_fetch(ns: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -230,6 +268,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_compare(ns)
     if ns.command == "walkforward":
         return _cmd_walkforward(ns)
+    if ns.command == "paper":
+        return _cmd_paper(ns)
     if ns.command == "fetch":
         return _cmd_fetch(ns)
 
