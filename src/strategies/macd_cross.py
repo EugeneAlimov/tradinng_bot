@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 
-from src.indicators.ema import ema
+from src.indicators import ema
 from src.strategies.utils import build_trades_from_signals
 
 name = "macd_cross"
