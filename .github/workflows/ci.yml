@@ -36,7 +36,13 @@ jobs:
       - name: Tests
         run: pytest tests/ -v --cov=src --cov-report=term --cov-report=xml
 
-      - name: Format check (black) — non-blocking until codebase is formatted
+      - name: Format check (black) — new core, blocking
+        run: >-
+          black --check src/indicators src/strategy src/backtest/engine.py
+          src/backtest/performance.py src/backtest/io.py src/presentation/cli/app.py
+          tests/test_indicators_core.py tests/test_backtest_engine.py tests/test_strategy_registry.py
+
+      - name: Format check (black) — legacy, non-blocking
         continue-on-error: true
         run: black --check src/ tests/
 
