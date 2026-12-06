@@ -47,6 +47,27 @@ jobs:
         continue-on-error: true
         run: black --check src/ tests/
 
+  windows:
+    # Евгений запускает бота под Windows (Python 3.12) — lock должен ставиться и там
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements-dev.txt
+      - name: Install dependencies (clean venv, as on a dev machine)
+        run: |
+          python -m venv venv
+          venv\Scripts\python -m pip install --upgrade pip
+          venv\Scripts\python -m pip install -r requirements.lock -r requirements-dev.txt
+          venv\Scripts\python -m pip check
+      - name: Tests
+        run: venv\Scripts\python -m pytest tests/ -q
+
   security:
     runs-on: ubuntu-latest
     steps:
