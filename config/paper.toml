@@ -1,0 +1,15 @@
+# Paper trading: дневная трендовая система, BTC+ETH 50/50 (см. docs проекта, backtest-results-2026-12).
+# Сигнал по закрытию дня (00:00 UTC) → сделка по open нового дня.
+start = "2026-12-06"          # первый бар, чей сигнал исполняется
+pairs = ["BTC/EUR", "ETH/EUR"]
+exchange = "bitvavo"
+timeframe = "1d"
+strategy = "ema_cross"
+initial_cash = 20.0           # виртуальные €, делятся поровну между парами
+fee_bps = 25.0                # Bitvavo taker
+slippage_bps = 5.0
+warmup_days = 365
+
+[params]
+fast = 12
+slow = 26
