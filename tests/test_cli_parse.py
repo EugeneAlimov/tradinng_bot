@@ -72,3 +72,21 @@ def test_cli_walkforward_runs(tmp_path, capsys):
     )
     assert rc == 0
     assert "OUT-OF-SAMPLE" in capsys.readouterr().out
+
+
+def test_cli_paper_parses_defaults():
+    ns = app.build_root_parser().parse_args(["paper", "--telegram"])
+    assert (ns.config, ns.state_dir, ns.telegram) == ("config/paper.toml", "paper_state", True)
+
+
+def test_send_telegram_skips_without_credentials(monkeypatch, capsys):
+    for k in (
+        "TELEGRAM_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "TB_TELEGRAM_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "TB_TELEGRAM_CHAT_ID",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    app._send_telegram("hello")
+    assert "skipped" in capsys.readouterr().out
