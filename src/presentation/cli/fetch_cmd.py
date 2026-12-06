@@ -4,8 +4,7 @@ from __future__ import annotations
 import sys
 import pandas as pd
 
-from src.backtest.compat import fetch_exmo_candles_cached, resample_ohlc
-from src.presentation.cli.trade_live_cmd import _ensure_dt  # переиспользуем
+from src.backtest.compat import ensure_datetime_index, fetch_exmo_candles_cached, resample_ohlc
 
 
 def run(args) -> int:
@@ -23,7 +22,7 @@ def run(args) -> int:
         print("[fetch] Пустые данные от EXMO (возможно, нет доступа к сети).")
         return 0
 
-    df = _ensure_dt(df)
+    df = ensure_datetime_index(df)
     if rule:
         try:
             df = resample_ohlc(df, rule)

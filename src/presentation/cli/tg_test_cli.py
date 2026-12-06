@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 
-from src.presentation.utils.telegram_notify import tg_get_me, tg_send_message
+from src.presentation.utils.telegram_notify import TelegramClient
 from ._dotenv import maybe_load_dotenv
 
 
@@ -36,13 +36,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[telegram] token: {_mask_token(token)}")
     print(f"[telegram] chat:  {chat or '(empty)'}")
 
-    me = tg_get_me(token=token)
-    print("getMe:", {"ok": me.ok, "http": me.http, "payload": me.payload, "error": me.error})
+    if not token:
+        print("[telegram] token не задан (--tg-token или TELEGRAM_TOKEN)", file=sys.stderr)
+        return 2
+
+    client = TelegramClient(token)
+    me = client.get_me()
+    print("getMe:", me)
 
     if chat:
-        msg = tg_send_message(chat, args.text, token=token)
-        print("sendMessage:", {"ok": msg.ok, "http": msg.http, "payload": msg.payload, "error": msg.error})
-    return 0
+        msg = client.send_message(chat, args.text)
+        print("sendMessage:", msg)
+    return 0 if me.get("ok") else 1
 
 
 if __name__ == "__main__":
