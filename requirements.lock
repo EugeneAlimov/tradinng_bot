@@ -92,3 +92,6 @@ urllib3==2.5.0
 uvicorn==0.35.0
 wheel==0.46.1
 yarl==1.20.1
+fastapi>=0.115
+uvicorn[standard]>=0.30
+aiogram>=3.22.0

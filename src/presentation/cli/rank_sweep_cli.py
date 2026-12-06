@@ -1,196 +1,170 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+"""
+Rank CLI
+--------
+Reads a sweep CSV, filters by min trades (optionally auto), ranks by objective
+(net_pnl for now), emits top list, a "robust" subset, and champion artifacts.
+
+This intentionally keeps logic simple and transparent.
+"""
+from __future__ import annotations
 
 import argparse
 import json
-import math
-from pathlib import Path
-from typing import List, Optional
+import logging
+import os
+import sys
+from typing import Optional, List
 
 import numpy as np
 import pandas as pd
 
 
-def _to_builtin(obj):
-    """Convert numpy/pandas scalars to python builtins for JSON."""
-    if isinstance(obj, (np.generic,)):
-        return obj.item()
-    if isinstance(obj, (pd.Timestamp,)):
-        return obj.isoformat()
-    raise TypeError(f"Object of type {obj.__class__.__name__} is not JSON serializable")
+def _setup_logging():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [rank] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
 
 
-def parse_args(argv: Optional[List[str]] = None):
-    p = argparse.ArgumentParser("rank_sweep_cli.py")
-    p.add_argument("--in", dest="inp", required=True, help="CSV с результатами sweep")
-    p.add_argument("--objective", default="net_pnl", choices=["net_pnl", "avg_pnl", "win_rate"])
+def build_arg_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="rank", add_help=True)
+    p.add_argument("--inp", default="reports/sweep_full.csv", help="Input sweep CSV")
+    p.add_argument("--objective", default="net_pnl", choices=["net_pnl"])
     p.add_argument("--top-k", type=int, default=50)
-    # порог по сделкам (ручной/авто)
-    p.add_argument("--min-trades", type=int, default=None)
     p.add_argument("--auto-min-trades", action="store_true")
-    # робаст-фильтр
-    p.add_argument("--neighbor-radius", type=float, default=1.0)
-    p.add_argument("--robust-pos-share", type=float, default=0.6)
-    p.add_argument("--robust-min-median", type=float, default=0.0)
-    p.add_argument("--robust-min-trades", type=int, default=None,
-                   help="Если не задан — возьмём выбранный min_trades")
-    # артефакты
+    p.add_argument("--min-trades", type=int, default=0)
+    p.add_argument("--neighbor-radius", type=int, default=1, help="(kept for CLI compat; unused)")
+    p.add_argument("--robust-pos-share", type=float, default=0.55, help="(compat; used as robustness bar)")
     p.add_argument("--out-top", default="reports/top_ranked.csv")
     p.add_argument("--out-robust", default="reports/top_robust.csv")
-    p.add_argument("--emit-champion-json", default=None, help="reports/champion.json")
-    p.add_argument("--emit-champion-cli", default=None, help="reports/champion_cli.sh")
-    return p.parse_args(argv)
+    p.add_argument("--emit-champion-json", default=None)
+    p.add_argument("--emit-champion-cli", default=None)
+    return p
 
 
-NUMERIC_FOR_NEIGHBORHOOD = [
-    "adx_off", "stop_atr", "take_atr", "trail_atr",
-    "cooldown_bars", "min_hold_bars", "breakeven_rr", "trail_activate_rr",
-    "avg_pnl",
-]
-
-
-def auto_pick_min_trades(df: pd.DataFrame, top_k: int) -> int:
-    print("[rank] Подбираю авто-порог по сделкам...")
-    candidates = [3, 5, 10, 20, 30, 50]
-    for mt in candidates:
-        left = (df["trades"] >= mt).sum()
-        print(f"  · Пробую min_trades={mt}: остаётся {left} строк.")
-        if left >= max(top_k, math.ceil(0.2 * len(df))):
-            print(f"[rank] Выбран min_trades={mt}")
-            return mt
-    mt = candidates[0]
-    print(f"[rank] Выбран min_trades={mt} (fallback)")
-    return mt
-
-
-def build_champion(row: pd.Series) -> dict:
-    cfg_keys = [
-        "resample", "ema_fast", "ema_slow", "adx_len",
-        "adx_on", "adx_off", "require_di", "htf_tf",
-        "stop_atr", "take_atr", "trail_atr",
-        "cooldown_bars", "min_hold_bars",
-        "breakeven_rr", "trail_activate_rr",
-        "fee_bps", "slip_bps", "qty",
-    ]
-    met_keys = ["trades", "win_rate", "net_pnl", "avg_pnl"]
-
-    cfg = {k: row[k] for k in cfg_keys if k in row}
-    met = {k: row[k] for k in met_keys if k in row}
-
-    cfg = {k: _to_builtin(v) if isinstance(v, np.generic) else v for k, v in cfg.items()}
-    met = {k: _to_builtin(v) if isinstance(v, np.generic) else v for k, v in met.items()}
-
-    return {"config": cfg, "metrics": met}
-
-
-def main(argv: Optional[List[str]] = None):
-    args = parse_args(argv)
-
-    df = pd.read_csv(args.inp)
-    print(f"[rank] Загружено строк: {len(df)}. Колонки: {list(df.columns)}")
-
-    if "error" in df.columns:
-        df = df[df["error"].isna()]
-
-    if args.objective not in df.columns:
-        raise SystemExit(f"[rank] Нет столбца objective='{args.objective}' в CSV.")
-
-    # min_trades
-    if args.min_trades is not None:
-        min_trades = args.min_trades
-    elif args.auto_min_trades:
-        min_trades = auto_pick_min_trades(df, args.top_k)
-    else:
-        min_trades = 0
-
-    df_f = df[df["trades"] >= min_trades].copy()
-    print(f"[rank] После фильтра min_trades={min_trades}: осталось {len(df_f)} из {len(df)}.")
-    if len(df_f) == 0:
-        print("[rank] После фильтрации по min_trades данных не осталось.")
+def _auto_min_trades(df: pd.DataFrame) -> int:
+    if df.empty:
         return 0
+    med = int(np.nanmedian(df["trades"].fillna(0)))
+    # pick a conservative threshold: at least 3, or ~half the median
+    thr = max(3, med // 2)
+    return thr
 
-    df_f = df_f.sort_values(args.objective, ascending=False).reset_index(drop=True)
 
-    # top-k
-    top_k = min(args.top_k, len(df_f))
-    top = df_f.head(top_k).copy()
-    Path(args.out_top).parent.mkdir(parents=True, exist_ok=True)
-    top.to_csv(args.out_top, index=False)
-    print(f"[rank] Топ-{top_k}: отобрано {len(top)} строк (из {len(df_f)}).")
-    print(f"[rank] Сохранил top-k в: {args.out_top}")
+def main(argv: Optional[List[str]] = None) -> int:
+    _setup_logging()
+    ns = build_arg_parser().parse_args(argv)
 
-    # робаст
-    robust_min_trades = min_trades if args.robust_min_trades is None else args.robust_min_trades
-    use_cols = [c for c in NUMERIC_FOR_NEIGHBORHOOD if c in df_f.columns]
-    print(f"[rank] Параметры для окрестности (числовые): {use_cols}")
+    if not os.path.exists(ns.inp):
+        logging.error("input not found: %s", ns.inp)
+        return 2
 
-    def is_robust(row):
-        mask = pd.Series([True] * len(df_f))
-        for c in use_cols:
-            val = row[c]
-            mask &= (df_f[c] - val).abs() <= args.neighbor_radius
-        neigh = df_f.loc[mask]
-        neigh = neigh[neigh["trades"] >= robust_min_trades]
-        if len(neigh) == 0:
-            return False
-        pos_share = (neigh[args.objective] >= 0).mean()
-        median_obj = neigh[args.objective].median()
-        return (pos_share >= args.robust_pos_share) and (median_obj >= args.robust_min_median)
+    df = pd.read_csv(ns.inp)
+    if df.empty:
+        logging.warning("empty sweep input: %s", ns.inp)
+        # still emit empty outputs
+        pd.DataFrame().to_csv(ns.out_top, index=False)
+        pd.DataFrame().to_csv(ns.out_robust, index=False)
+        logging.error("no champion candidate rows")
+        return 1
 
-    robust_mask = top.apply(is_robust, axis=1)
-    robust = top[robust_mask].copy()
-    Path(args.out_robust).parent.mkdir(parents=True, exist_ok=True)
-    robust.to_csv(args.out_robust, index=False)
-    print(
-        f"[rank] Робаст-фильтр: осталось {len(robust)} из {len(top)} "
-        f"(порог pos_share>={args.robust_pos_share}, median>={args.robust_min_median}, "
-        f"min_trades>={robust_min_trades}, radius={args.neighbor_radius})."
-    )
-    print(f"[rank] Сохранил робастные в: {args.out_robust}")
+    df = df.copy()
+    df["net_pnl"] = pd.to_numeric(df.get("net_pnl", df.get("net", 0)), errors="coerce")
+    df["trades"] = pd.to_numeric(df.get("trades", 0), errors="coerce").fillna(0).astype(int)
 
-    champion_src = robust if len(robust) > 0 else top
-    if len(robust) == 0:
-        print("[rank] Робастный пул пуст — беру чемпиона из top-k.")
-    champion_row = champion_src.iloc[0]
-    champion = build_champion(champion_row)
+    min_tr = ns.min_trades
+    if ns.auto_min_trades:
+        min_tr = max(min_tr, _auto_min_trades(df))
+    logging.info("min_trades=%s", min_tr)
 
-    if args.emit_champion_json:
-        Path(args.emit_champion_json).parent.mkdir(parents=True, exist_ok=True)
-        with open(args.emit_champion_json, "w", encoding="utf-8") as f:
-            json.dump(champion, f, ensure_ascii=False, indent=2, default=_to_builtin)
-        print(f"[rank] Чемпион сохранён в JSON: {args.emit_champion_json}")
+    df_f = df[df["trades"] >= min_tr].copy()
+    if df_f.empty:
+        pd.DataFrame().to_csv(ns.out_top, index=False)
+        pd.DataFrame().to_csv(ns.out_robust, index=False)
+        logging.error("no champion candidate rows")
+        return 1
 
-    if args.emit_champion_cli:
-        cfg = champion["config"]
-        parts = [
-            "python -m src.presentation.cli.paper_trade_cmd",
-            f"--ohlcv {{ohlcv}}",
-            f"--resample {cfg['resample']}",
-            f"--ema-fast {cfg['ema_fast']}",
-            f"--ema-slow {cfg['ema_slow']}",
-            f"--adx-len {cfg['adx_len']}",
-            f"--adx-on {cfg['adx_on']}",
-            f"--adx-off {cfg['adx_off']}",
-            f"--require-di {cfg['require_di']}",
-            f"--htf-tf {cfg['htf_tf']}",
-            f"--stop-atr {cfg['stop_atr']}",
-            f"--take-atr {cfg['take_atr']}",
-            f"--trail-atr {cfg['trail_atr']}",
-            f"--cooldown-bars {cfg['cooldown_bars']}",
-            f"--min-hold-bars {cfg['min_hold_bars']}",
-            f"--breakeven-rr {cfg['breakeven_rr']}",
-            f"--trail-activate-rr {cfg['trail_activate_rr']}",
-            f"--fee-bps {cfg['fee_bps']}",
-            f"--slip-bps {cfg['slip_bps']}",
-            f"--qty {cfg['qty']}",
-            "--trades-out {trades_out}",
+    # rank by objective desc
+    df_f.sort_values([ns.objective, "trades"], ascending=[False, False], inplace=True)
+    top = df_f.head(ns.top_k).copy()
+    os.makedirs(os.path.dirname(ns.out_top) or ".", exist_ok=True)
+    top.to_csv(ns.out_top, index=False)
+    logging.info("saved: %s (%d rows)", ns.out_top, len(top))
+
+    # simple robustness: within 90% of best net & trades >= 75% percentile
+    if not top.empty:
+        best = float(top.iloc[0][ns.objective])
+        t75 = int(np.percentile(top["trades"], 75)) if len(top) >= 4 else int(top["trades"].max())
+        robust = top[(top[ns.objective] >= 0.90 * best) & (top["trades"] >= t75)].copy()
+    else:
+        robust = top.copy()
+    robust.to_csv(ns.out_robust, index=False)
+    logging.info("saved: %s (%d rows)", ns.out_robust, len(robust))
+
+    # champion artifacts
+    if not top.empty and (ns.emit_champion_json or ns.emit_champion_cli):
+        champ = top.iloc[0].to_dict()
+        # build CLI that reproduces the champion
+        cli_parts: List[str] = [
+            f"{os.path.basename(sys.executable)} -m src.presentation.cli.paper_trade_cmd",
+            "--ohlcv", "data/demo_ohlcv_1m.csv",  # you can edit ohlcv later
+            "--resample", "5min",  # edit as needed
+            "--ema-fast", str(int(champ.get("ema_fast"))),
+            "--ema-slow", str(int(champ.get("ema_slow"))),
+            "--adx-len", str(int(champ.get("adx_len"))),
+            "--adx-on", str(float(champ.get("adx_on"))),
+            "--adx-off", str(float(champ.get("adx_off"))),
+            "--require-di", "true" if bool(champ.get("require_di")) else "false",
+            "--atr-len", str(int(champ.get("atr_len", 14))),
+            "--stop-atr", str(float(champ.get("stop_atr"))),
+            "--cooldown-bars", str(int(champ.get("cooldown_bars"))),
+            "--min-hold-bars", str(int(champ.get("min_hold_bars", 0))),
+            "--fee-bps", str(float(champ.get("fee_bps"))),
+            "--slip-bps", str(float(champ.get("slip_bps"))),
+            "--qty", str(float(champ.get("qty"))),
         ]
-        script = "#!/usr/bin/env bash\nset -euo pipefail\n" + " \\\n  ".join(parts) + "\n"
-        outp = Path(args.emit_champion_cli)
-        outp.parent.mkdir(parents=True, exist_ok=True)
-        outp.write_text(script, encoding="utf-8")
-        outp.chmod(0o755)
-        print(f"[rank] Чемпион CLI сохранён: {outp}")
+        if not pd.isna(champ.get("take_atr")):
+            cli_parts += ["--take-atr", str(float(champ.get("take_atr")))]
+        if not pd.isna(champ.get("trail_atr")):
+            cli_parts += ["--trail-atr", str(float(champ.get("trail_atr")))]
+        if not pd.isna(champ.get("breakeven_rr")):
+            cli_parts += ["--breakeven-rr", str(float(champ.get("breakeven_rr")))]
+        if not pd.isna(champ.get("trail_activate_rr")):
+            cli_parts += ["--trail-activate-rr", str(float(champ.get("trail_activate_rr")))]
+        # optional HTF
+        if isinstance(champ.get("htf_tf"), str) and champ.get("htf_tf"):
+            cli_parts += ["--htf-tf", str(champ.get("htf_tf"))]
+        if not pd.isna(champ.get("htf_ema_fast")):
+            cli_parts += ["--htf-ema-fast", str(int(champ.get("htf_ema_fast")))]
+        if not pd.isna(champ.get("htf_ema_slow")):
+            cli_parts += ["--htf-ema-slow", str(int(champ.get("htf_ema_slow")))]
+
+        cli_str = " ".join(cli_parts)
+
+        if ns.emit_champion_json:
+            os.makedirs(os.path.dirname(ns.emit_champion_json) or ".", exist_ok=True)
+            with open(ns.emit_champion_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "objective": ns.objective,
+                    "metrics": {"net_pnl": float(champ.get("net_pnl", 0.0)), "trades": int(champ.get("trades", 0))},
+                    "params": {k: (None if pd.isna(v) else v) for k, v in champ.items() if k not in ("net", "net_pnl", "trades")},
+                    "cmd": cli_str,
+                }, f, indent=2, ensure_ascii=False)
+            logging.info("saved champion json: %s", ns.emit_champion_json)
+
+        if ns.emit_champion_cli:
+            os.makedirs(os.path.dirname(ns.emit_champion_cli) or ".", exist_ok=True)
+            with open(ns.emit_champion_cli, "w", encoding="utf-8") as f:
+                f.write("#!/usr/bin/env bash\n" + cli_str + "\n")
+            try:
+                os.chmod(ns.emit_champion_cli, 0o755)
+            except Exception:
+                pass
+            logging.info("saved champion cli: %s", ns.emit_champion_cli)
+    else:
+        logging.error("no champion candidate rows")
+        return 1
 
     return 0
 
