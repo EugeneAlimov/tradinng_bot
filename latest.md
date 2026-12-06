@@ -1,4 +1,4 @@
-📊 Paper ema_cross {'fast': 12, 'slow': 26} · 2026-12-06 20:49 UTC
+📊 Paper ema_cross {'fast': 12, 'slow': 26} · 2026-12-06 20:56 UTC
 Старт 2026-12-06, капитал 20.00 €
 
 BTC/EUR: 💶 в кэше
