@@ -1,39 +1,28 @@
-# Core data processing  
-pandas>=1.5.0
-numpy>=1.20.0
+# Runtime-зависимости бота. Целевой Python: 3.13.
+# Точные версии — в requirements.lock (генерируется: make lock / pip-compile).
 
-fastapi>=0.115
-uvicorn[standard]>=0.30
+# Данные и расчёты
+pandas>=2.2,<3
+numpy>=2.0,<3
+matplotlib>=3.8,<4          # отчёты, графики (src/plot, src/report)
 
-# HTTP and networking
-requests>=2.28.0
-urllib3>=1.26.0
+# Хранилище сделок/истории
+duckdb>=1.1,<2
+pyarrow>=17,<22
 
-aiogram>=3.22.0
+# HTTP / биржа
+requests>=2.32,<3
+urllib3>=2.2,<3
 
-# Cryptography for secure credentials
-cryptography>=3.4.0
+# Безопасность (шифрование ключей)
+cryptography>=43,<46
 
-# Math and scientific computing
-scipy>=1.9.0
+# Web API
+fastapi>=0.115,<0.117
+starlette>=0.40,<0.48
+uvicorn[standard]>=0.30,<1
+pydantic>=2.9,<3
+python-dotenv>=1.0,<2
 
-# Testing
-pytest>=7.0.0
-pytest-cov>=4.0.0
-pytest-mock>=3.8.0
-
-# Optional: visualization (install manually if needed)
-# matplotlib>=3.5.0
-# plotly>=5.0.0
-
-# Optional: machine learning (install manually if needed)  
-# scikit-learn>=1.1.0
-
-# Development tools
-black>=22.0.0
-flake8>=5.0.0
-mypy>=0.991
-
-starlette~=0.49.3
-pydantic~=2.11.10
-python-dotenv~=1.2.1
+# Telegram
+aiogram>=3.22,<4
