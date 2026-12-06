@@ -52,6 +52,18 @@ def build_root_parser() -> argparse.ArgumentParser:
     bt.add_argument("--slippage-bps", type=float, default=5.0)
     bt.add_argument("--cash", type=float, default=1000.0)
     bt.add_argument("--json", action="store_true", help="Print metrics as JSON")
+
+    cmp_ = sub.add_parser("compare", help="Run every strategy (defaults) on a CSV and rank vs buy & hold.")
+    cmp_.add_argument("--csv", required=True)
+    cmp_.add_argument("--fee-bps", type=float, default=25.0)
+    cmp_.add_argument("--slippage-bps", type=float, default=5.0)
+
+    fx = sub.add_parser("fetch", help="Download closed candles via ccxt into data/ohlcv/ (incremental).")
+    fx.add_argument("--exchange", default="bitvavo")
+    fx.add_argument("--symbol", action="append", required=True, help="e.g. DOGE/EUR (repeatable)")
+    fx.add_argument("--timeframe", default="5m")
+    fx.add_argument("--days", type=int, default=365, help="History depth from today")
+    fx.add_argument("--root", default="data/ohlcv")
     return p
 
 
@@ -97,6 +109,60 @@ def _cmd_backtest(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(ns: argparse.Namespace) -> int:
+    from src import strategy
+    from src.backtest.engine import EngineConfig
+    from src.backtest.io import load_ohlcv_csv
+
+    df = load_ohlcv_csv(ns.csv)
+    cfg = EngineConfig(fee_bps=ns.fee_bps, slippage_bps=ns.slippage_bps)
+    rows = []
+    for name in strategy.names():
+        m = strategy.backtest(name, df, cfg=cfg).metrics
+        rows.append((name, m))
+    rows.sort(key=lambda r: r[1]["excess_return"], reverse=True)
+    bh = rows[0][1]
+    print(f"{ns.csv}: {len(df)} bars {df.index[0]} → {df.index[-1]}, fee {ns.fee_bps:g} bps")
+    print(
+        f"buy & hold: {_fmt_pct(bh['buy_and_hold_return'])}  max DD {_fmt_pct(bh['buy_and_hold_max_drawdown'])}\n"
+    )
+    print(
+        f"{'strategy':12s} {'bot':>9s} {'vs hold':>9s} {'max DD':>9s} {'trades':>7s} {'win':>5s} {'fees':>8s}"
+    )
+    for name, m in rows:
+        wr = "n/a" if m["win_rate"] is None else f"{m['win_rate']:.0%}"
+        flag = "" if m["n_trades"] >= 50 else "  (<50 trades)"
+        print(
+            f"{name:12s} {_fmt_pct(m['total_return']):>9s} {_fmt_pct(m['excess_return']):>9s} "
+            f"{_fmt_pct(m['max_drawdown']):>9s} {m['n_trades']:>7d} {wr:>5s} {m['fees_paid']:>8.2f}{flag}"
+        )
+    return 0
+
+
+def _cmd_fetch(ns: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    import pandas as pd
+
+    from src.data.ccxt_ohlcv import make_exchange, update_cache
+
+    ex = make_exchange(ns.exchange)
+    since = pd.Timestamp.now(tz="UTC").floor("D") - pd.Timedelta(days=ns.days)
+    rc = 0
+    for sym in ns.symbol:
+        try:
+            r = update_cache(ex, sym, ns.timeframe, since, root=Path(ns.root))
+        except Exception as e:  # одна пара не должна валить остальные, но ошибка видна
+            print(f"[fetch] {sym}: FAILED — {type(e).__name__}: {e}")
+            rc = 1
+            continue
+        print(
+            f"[fetch] {sym} {ns.timeframe}: {r.rows} bars ({r.new_rows} new) {r.first} → {r.last}, "
+            f"missing {r.missing_bars} → {r.path}"
+        )
+    return rc
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [cli] %(message)s")
     parser = build_root_parser()
@@ -113,6 +179,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_strategies()
     if ns.command == "backtest":
         return _cmd_backtest(ns)
+    if ns.command == "compare":
+        return _cmd_compare(ns)
+    if ns.command == "fetch":
+        return _cmd_fetch(ns)
 
     parser.print_help()
     return 2
