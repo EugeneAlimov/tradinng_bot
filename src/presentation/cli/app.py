@@ -193,10 +193,13 @@ def _cmd_walkforward(ns: argparse.Namespace) -> int:
 
 def _cmd_paper(ns: argparse.Namespace) -> int:
     from src.data.ccxt_ohlcv import make_exchange
-    from src.live.paper import PaperConfig, render_text, run_paper, write_state
+    from src.live.paper import PaperConfig, already_reported, render_text, run_paper, write_state
 
     cfg = PaperConfig.load(ns.config)
     rep = run_paper(cfg, make_exchange(cfg.exchange))
+    if ns.skip_if_done and already_reported(ns.state_dir, rep):
+        print(f"[paper] candles up to {rep.pairs[0].last_closed.date()} already reported — skipping")
+        return 0
     text = render_text(rep)
     print(text)
     write_state(rep, ns.state_dir)

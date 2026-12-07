@@ -229,3 +229,18 @@ def max_dd_from_runs(state_dir: str | Path) -> Optional[float]:
         return None
     eq = pd.read_csv(runs)["equity"]
     return max_drawdown(eq) if len(eq) > 1 else 0.0
+
+
+def already_reported(state_dir: str | Path, rep: PaperReport) -> bool:
+    """Был ли уже запуск по тем же закрытым свечам (для повторных попыток расписания)."""
+    runs = Path(state_dir) / "runs.csv"
+    if not runs.exists():
+        return False
+    df = pd.read_csv(runs, dtype=str)
+    mask = pd.Series(True, index=df.index)
+    for p in rep.pairs:
+        col = f"{p.pair.replace('/', '_')}_last_closed"
+        if col not in df.columns:
+            return False
+        mask &= df[col] == p.last_closed.date().isoformat()
+    return bool(mask.any())

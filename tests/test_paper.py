@@ -140,3 +140,19 @@ def test_config_load_and_validation(tmp_path):
 def test_repo_config_is_valid():
     c = PaperConfig.load("config/paper.toml")
     assert c.pairs == ["BTC/EUR", "ETH/EUR"] and c.strategy == "ema_cross"
+
+
+def test_already_reported_detects_same_closed_candles(tmp_path):
+    from src.live.paper import already_reported
+
+    n_start = days_since_t0("2025-03-01")
+    ex = FakeDaily(list(np.linspace(200, 100, n_start + 20)) + [190], forming_open=191.0)
+    rep = run_paper(cfg(), ex, now=lambda: ex.now())
+    assert not already_reported(tmp_path, rep)
+    write_state(rep, tmp_path)
+    assert already_reported(tmp_path, rep)
+
+    # следующий день: новая закрытая свеча → уже не «сделано»
+    ex2 = FakeDaily(list(np.linspace(200, 100, n_start + 20)) + [190, 191], forming_open=192.0)
+    rep2 = run_paper(cfg(), ex2, now=lambda: ex2.now())
+    assert not already_reported(tmp_path, rep2)
