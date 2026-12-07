@@ -72,6 +72,11 @@ def build_root_parser() -> argparse.ArgumentParser:
     pp.add_argument(
         "--summary-file", default=None, help="Append markdown report here (e.g. $GITHUB_STEP_SUMMARY)"
     )
+    pp.add_argument(
+        "--skip-if-done",
+        action="store_true",
+        help="Do nothing if these closed candles were already reported (retry-safe triggers)",
+    )
 
     fx = sub.add_parser("fetch", help="Download closed candles via ccxt into data/ohlcv/ (incremental).")
     fx.add_argument("--exchange", default="bitvavo")

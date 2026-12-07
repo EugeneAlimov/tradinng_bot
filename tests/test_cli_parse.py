@@ -90,3 +90,32 @@ def test_send_telegram_skips_without_credentials(monkeypatch, capsys):
         monkeypatch.delenv(k, raising=False)
     app._send_telegram("hello")
     assert "skipped" in capsys.readouterr().out
+
+
+def test_cli_paper_end_to_end_skip_if_done(tmp_path, monkeypatch, capsys):
+    """Полный путь через CLI: первый запуск пишет отчёт, повторный с --skip-if-done молчит."""
+    import numpy as np
+    import pandas as pd
+
+    from src.live import paper as paper_mod
+    from tests.test_paper import FakeDaily, days_since_t0
+
+    n = days_since_t0("2025-03-01") + 20
+    ex = FakeDaily(list(np.linspace(200, 100, n)), forming_open=99.0)
+    cfg_path = tmp_path / "paper.toml"
+    cfg_path.write_text(
+        'start = "2025-03-01"\npairs = ["X/EUR"]\nstrategy = "ema_cross"\nwarmup_days = 60\n'
+        "[params]\nfast = 3\nslow = 8\n",
+        encoding="utf-8",
+    )
+    real_run = paper_mod.run_paper
+    monkeypatch.setattr("src.data.ccxt_ohlcv.make_exchange", lambda name: ex)
+    monkeypatch.setattr(paper_mod, "run_paper", lambda c, e: real_run(c, e, now=lambda: ex.now()))
+    state = tmp_path / "state"
+    args = ["paper", "--config", str(cfg_path), "--state-dir", str(state), "--skip-if-done"]
+
+    assert app.main(args) == 0
+    assert "Портфель" in capsys.readouterr().out
+    assert app.main(args) == 0
+    assert "already reported" in capsys.readouterr().out
+    assert len(pd.read_csv(state / "runs.csv")) == 1
