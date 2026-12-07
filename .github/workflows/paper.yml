@@ -8,7 +8,14 @@ on:
     - cron: "37 0 * * *"
     - cron: "37 3 * * *"
     - cron: "37 7 * * *"
-  workflow_dispatch: {}
+  # Основной запуск — внешний будильник (cron-job.org → API workflow_dispatch), т. к.
+  # встроенное расписание GitHub дважды подряд не сработало (2026-12-07).
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Прислать отчёт, даже если за этот день он уже был"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # пушить состояние в ветку paper-state
@@ -54,7 +61,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: >-
           python main.py paper --state-dir paper_state --telegram --summary-file "$GITHUB_STEP_SUMMARY"
-          ${{ github.event_name == 'schedule' && '--skip-if-done' || '' }}
+          ${{ inputs.force != true && '--skip-if-done' || '' }}
 
       - name: Save state
         run: |

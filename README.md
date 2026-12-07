@@ -42,8 +42,19 @@ GitHub Actions (`.github/workflows/paper.yml`) запускает бота ка�
 - `trades.csv` — виртуальные сделки,
 - `latest.md` — последний отчёт.
 
-Ручной запуск: GitHub → Actions → *Paper trading (daily)* → *Run workflow*.
-Если запуск упадёт, GitHub пришлёт письмо.
+Встроенное расписание GitHub ненадёжно (запуски пропадают), поэтому основной запуск —
+внешний будильник [cron-job.org](https://cron-job.org), который вызывает API:
+
+```
+POST https://api.github.com/repos/EugeneAlimov/tradinng_bot/actions/workflows/paper.yml/dispatches
+Authorization: Bearer <fine-grained token: только этот репозиторий, Actions: read & write>
+Accept: application/vnd.github+json
+Body: {"ref":"main"}
+```
+
+Каждый запуск идемпотентен: если отчёт по этим закрытым свечам уже был, повторный ничего не делает.
+Ручной запуск: GitHub → Actions → *Paper trading (daily)* → *Run workflow*
+(галочка *force* — прислать отчёт ещё раз). Если запуск упадёт, GitHub пришлёт письмо.
 
 ## Команды (на своём компьютере)
 
