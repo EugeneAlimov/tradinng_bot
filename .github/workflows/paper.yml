@@ -2,7 +2,12 @@ name: Paper trading (daily)
 
 on:
   schedule:
-    - cron: "20 0 * * *"   # 00:20 UTC: дневная свеча закрылась в 00:00
+    # Расписание GitHub работает по принципу best effort: в пиковые часы запуски
+    # задерживаются или пропадают. Поэтому три попытки в непиковую минуту;
+    # повторные ничего не делают, если отчёт по этим свечам уже был (--skip-if-done).
+    - cron: "37 0 * * *"
+    - cron: "37 3 * * *"
+    - cron: "37 7 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -47,7 +52,9 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python main.py paper --state-dir paper_state --telegram --summary-file "$GITHUB_STEP_SUMMARY"
+        run: >-
+          python main.py paper --state-dir paper_state --telegram --summary-file "$GITHUB_STEP_SUMMARY"
+          ${{ github.event_name == 'schedule' && '--skip-if-done' || '' }}
 
       - name: Save state
         run: |
